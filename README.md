@@ -32,7 +32,7 @@ La licencia de Fontshare permite alojar la fuente en la web propia, pero prohíb
 ## Publicar en casamanolita.es
 
 1. **GitHub.** En el repositorio: Settings > Pages > Source > **GitHub Actions**. Cada push a `main` publica la carpeta `site/`.
-2. **Dominio.** Settings > Pages > Custom domain > `casamanolita.es` > Save. Hazlo antes de cambiar el DNS. Con GitHub Actions no hace falta archivo `CNAME`.
+2. **Dominio.** Settings > Pages > Custom domain > `casamanolita.es` (sin `www`) > Save. Hazlo antes de cambiar el DNS. Con GitHub Actions no hace falta archivo `CNAME`.
 3. **DNS en GoDaddy**, en la gestión de DNS de casamanolita.es. Borra los registros A actuales de `@` (el 28/12/2026 eran `3.33.130.190` y `15.197.148.33`) y deja estos:
 
    | Tipo | Nombre | Valor |
@@ -41,9 +41,9 @@ La licencia de Fontshare permite alojar la fuente en la web propia, pero prohíb
    | A | `@` | `185.199.109.153` |
    | A | `@` | `185.199.110.153` |
    | A | `@` | `185.199.111.153` |
-   | CNAME | `www` | `nszumski1.github.io` |
+   | CNAME | `www` | `casa-manolita.github.io` |
 
-   El CNAME `www` ya existe y apunta a `casamanolita.es`: edítalo, no crees otro. No toques los NS.
+   Si ya hay un CNAME `www`, edítalo, no crees otro. Debe apuntar a la organización de GitHub para que el certificado cubra también `www`. No toques los NS.
 4. **SSL.** GitHub emite el certificado. Cuando se habilite la casilla, marca **Enforce HTTPS**; puede tardar hasta 24 horas.
 
 Fuente: https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site
