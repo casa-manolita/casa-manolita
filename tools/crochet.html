@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<!-- Generador de las piezas de crochet. Lo ejecuta tools/render.mjs; no se publica. -->
+<meta charset="utf-8">
+<script>
+const C = { lila:'#A88BC5', lilaD:'#8763ab', verde:'#85A77C', verdeD:'#64885c', coral:'#E95F48', amarillo:'#F3C84B', crema:'#F6EDDD' };
+
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const jit = a => (rnd() - .5) * 2 * a;
+const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const mix = (c, to, k) => { const a = hex(c), b = hex(to); return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * k))})`; };
+const dark = (c, k) => mix(c, '#3a1238', k), light = (c, k) => mix(c, '#fffaf0', k);
+
+let g, warp = (x, y) => [x, y];
+function canvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'; return c;
+}
+const line = (p, dx = 0, dy = 0) => { g.beginPath(); p.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x + dx, y + dy)); g.stroke(); };
+
+// Una hebra: sombra, volumen y torsión de los cabos.
+function strand(raw, w, col) {
+  let p = raw.map(([x, y]) => warp(x, y));
+  // remuestreo uniforme
+  const step = w * .3, out = [p[0]]; let rest = 0;
+  for (let i = 1; i < p.length; i++) {
+    const [ax, ay] = p[i - 1], [bx, by] = p[i], L = Math.hypot(bx - ax, by - ay); let t = step - rest;
+    for (; t <= L; t += step) out.push([ax + (bx - ax) * t / L, ay + (by - ay) * t / L]);
+    rest = L - (t - step);
+  }
+  out.push(p[p.length - 1]); p = out;
+  g.strokeStyle = 'rgba(52,16,60,.20)'; g.lineWidth = w * 1.25; line(p, w * .16, w * .26);
+  g.strokeStyle = dark(col, .42); g.lineWidth = w; line(p);
+  g.strokeStyle = col; g.lineWidth = w * .8; line(p, -w * .05, -w * .07);
+  g.strokeStyle = light(col, .3); g.lineWidth = w * .34; line(p, -w * .13, -w * .17);
+  const dk = dark(col, .5), lt = light(col, .55);
+  for (let i = 1; i < p.length - 1; i++) {
+    const dx = p[i + 1][0] - p[i - 1][0], dy = p[i + 1][1] - p[i - 1][1], L = Math.hypot(dx, dy) || 1;
+    const tx = dx / L, ty = dy / L, nx = -ty, ny = tx, a = w * .4, b = w * .3, [x, y] = p[i];
+    const twist = (o) => { g.beginPath(); g.moveTo(x - nx * a - tx * b + tx * o, y - ny * a - ty * b + ty * o);
+      g.quadraticCurveTo(x + tx * (o + b * .1), y + ty * (o + b * .1), x + nx * a + tx * b + tx * o, y + ny * a + ty * b + ty * o); g.stroke(); };
+    g.globalAlpha = .42; g.strokeStyle = dk; g.lineWidth = Math.max(.7, w * .06); twist(0);
+    g.globalAlpha = .35; g.strokeStyle = lt; g.lineWidth = Math.max(.7, w * .07); twist(w * .12);
+    if (rnd() < .22) { // pelusa
+      const s = rnd() < .5 ? -1 : 1; g.globalAlpha = .4; g.strokeStyle = light(col, .25); g.lineWidth = .8; g.beginPath();
+      g.moveTo(x + nx * w * .4 * s, y + ny * w * .4 * s);
+      g.quadraticCurveTo(x + nx * w * .7 * s, y + ny * w * .7 * s, x + nx * w * .6 * s + tx * jit(w * .7), y + ny * w * .6 * s + ty * jit(w * .7)); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+}
+const curve = (a, c, b, n = 8) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n, u = 1 - t;
+  return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]]; });
+
+// Punto alto: poste + lazada + cadeneta superior.
+function dc(b, t, w, col, side) {
+  const dx = t[0] - b[0], dy = t[1] - b[1], m = [(b[0] + t[0]) / 2 + dy * .05 * side, (b[1] + t[1]) / 2 - dx * .05 * side];
+  strand(curve(b, m, t), w, col);
+  const L = Math.hypot(dx, dy), nx = -dy / L, ny = dx / L, k = w * .42;
+  strand(curve([m[0] - nx * k + dx * .1, m[1] - ny * k + dy * .1], m, [m[0] + nx * k - dx * .08, m[1] + ny * k - dy * .08], 4), w * .42, col);
+}
+function chain(a, b, w, col) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], nx = -dy * .16, ny = dx * .16;
+  strand(curve(a, [(a[0] + b[0]) / 2 + nx, (a[1] + b[1]) / 2 + ny], b, 5), w, col);
+  strand(curve([a[0] - nx, a[1] - ny], [(a[0] + b[0]) / 2 - nx * 2, (a[1] + b[1]) / 2 - ny * 2], b, 5), w * .8, col);
+}
+// Granny square clásico centrado en cx,cy; cols = color de cada vuelta.
+function granny(cx, cy, S, cols, flower) {
+  const R = cols.length, c = S * .05, d = (S / 2 - c) / R, h = k => c + k * d;
+  for (let k = 1; k <= R; k++) for (let s = 0; s < 4; s++) {
+    const co = [1, 0, -1, 0][s], si = [0, 1, 0, -1][s], P = (u, v) => [cx + u * co - v * si, cy + u * si + v * co];
+    const pitch = 2 * h(k) / k, sp = pitch * .29, w = Math.min(sp * .98, d * .62), col = cols[k - 1];
+    for (let j = 0; j < k; j++) {
+      const ut = ((j + .5) / k * 2 - 1) * h(k), ub = k === 1 ? 0 : (j / (k - 1) * 2 - 1) * h(k - 1) * .97;
+      for (const i of [-1, 1, 0]) dc(P(ub + i * sp * .5, -h(k - 1) * .93), P(ut + i * sp + jit(1), -h(k) + w * .3 + Math.abs(i) * d * .06), w, col, i || 1);
+      for (let i = -2; i < 2; i++) chain(P(ut + i * sp * .82, -h(k) + w * .1), P(ut + (i + 1.05) * sp * .82, -h(k) + w * .1), w * .36, col);
+    }
+  }
+  if (flower) {
+    const n = 8, r = h(2) * .98, w = r * .2;
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + .2;
+      for (const q of [-1.5, 1.5, -.75, .75, 0]) { const e = a + q * .2, rr = r * (1 - Math.abs(q) * .08);
+        strand(curve([cx + Math.cos(a) * r * .22, cy + Math.sin(a) * r * .22], [cx + Math.cos(a + q * .34) * rr * .7, cy + Math.sin(a + q * .34) * rr * .7], [cx + Math.cos(e) * rr, cy + Math.sin(e) * rr]), w, flower); } }
+    coil(cx, cy, r * .3, w * .8, C.amarillo);
+  }
+}
+function coil(cx, cy, r, w, col) { const p = []; for (let a = 0; a < 6.283 * 2.2; a += .2) { const q = r * (1 - a / 15); p.push([cx + Math.cos(a) * q, cy + Math.sin(a) * q]); } strand(p, w, col); }
+
+// Remate de puntos a lo largo de una polilínea (normal hacia la izquierda del avance).
+function trim(pts, depth, gap, col) {
+  const L = []; let tot = 0; for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); L.push(l); tot += l; }
+  const at = s => { let i = 0; while (i < L.length - 1 && s > L[i]) s -= L[i++]; const [a, b] = [pts[i], pts[i + 1]], t = s / L[i], dx = (b[0] - a[0]) / L[i], dy = (b[1] - a[1]) / L[i];
+    return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], n: [dy, -dx] }; };
+  const n = Math.round(tot / gap); let prev;
+  for (let i = 0; i <= n; i++) { const { p, n: v } = at(i / n * tot * .9999), e = [p[0] + v[0] * depth, p[1] + v[1] * depth];
+    strand([p, e], gap * .9, col); if (prev) chain(prev, e, gap * .42, col); prev = e; }
+}
+function shells(x0, x1, y, n, r, col, col2) {
+  const W = (x1 - x0) / n;
+  for (let i = 0; i < n; i++) { const cx = x0 + (i + .5) * W, m = 7, tip = [];
+    for (let j = 0; j < m; j++) { const a = Math.PI * (j / (m - 1)), e = [cx + Math.cos(a) * W * .46, y + r * .25 + Math.sin(a) * r * .8]; tip.push(e); dc([cx + Math.cos(a) * W * .1, y - r * .1], e, W * .15, col, 1); }
+    for (let j = 1; j < m; j++) chain(tip[j - 1], tip[j], W * .075, col2); }
+}
+
+function vest() {
+  const Q = 400, W = 1800, H = 2130, c = canvas(W, H), ox = (W - 4 * Q) / 2, oy = 40;
+  warp = (x, y) => { let u = (x - ox) / Q - 2, v = (y - oy) / Q;
+    const body = Math.min(1, Math.max(0, (v - 1.5) / 1.2));
+    u *= 1 - .055 * Math.exp(-((v - 3.5) ** 2) / .9) - .05 * Math.exp(-((v - 1.45) ** 2) / .3);
+    const yy = v + Math.abs(u) * .15 * Math.max(0, 1 - v / 1.5) + .1 * Math.cos(u * .8) * body + .018 * Math.sin(u * 3 + v * 2);
+    return [W / 2 + (u + .02 * Math.sin(v * 2.3 + u)) * Q, oy + yy * Q]; };
+  const X = u => ox + u * Q, Y = v => oy + v * Q, a = .42;
+  // interior de la espalda
+  for (let r = 0; r < 6; r++) for (let i = 0; i < 26; i++) { const u = 1.3 + i / 25 * 1.4; dc([X(u), Y(.66 - r * .105)], [X(u), Y(.55 - r * .105)], Q * .05, C.lilaD, 1); }
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(58,18,70,.42)'; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  const { lila: l, verde: v, coral: o, amarillo: y, crema: k, lilaD: ld, verdeD: vd } = C;
+  const B = 1.45, E = B + 3;
+  const T = [
+    [[y, l, v, l, k]], [[k, v, v, o, k], l], [[y, o, l, l, k]], [[k, l, l, v, k], o],
+    [[y, y, o, v, k]], [[k, ld, l, l, k], y], [[v, v, k, o, k]], [[l, l, y, v, k], k],
+  ];
+  const sq = (u, w, i) => { const [cols, f] = T[i % T.length]; granny(X(u + .5), Y(w + .5), Q * .995, cols, f); };
+  for (const s of [a, 3 - a]) for (let r = 0; r < 3; r++) for (let i = 0; i < 17; i++) { const u = X(s + .03 + i / 16 * .94); dc([u, Y(.45 - r * .15)], [u, Y(.31 - r * .15)], Q * .056, [l, k, l][r], 1); }
+  sq(a, .45, 5); sq(3 - a, .45, 0);
+  const map = [[1, 4, 3, 0], [2, 5, 6, 1], [7, 0, 2, 3]];
+  map.forEach((row, r) => row.forEach((i, q) => sq(q, r + B, i)));
+  const G = Q * .062, D = Q * .11;
+  shells(X(0), X(4), Y(E), 12, Q * .27, o, o);
+  trim([[X(0), Y(E)], [X(0), Y(B)], [X(a), Y(B)], [X(a), Y(0)]], D * .8, G, v);
+  trim([[X(4 - a), Y(0)], [X(4 - a), Y(B)], [X(4), Y(B)], [X(4), Y(E)]], D * .8, G, v);
+  trim([[X(1 + a), Y(0)], [X(1 + a), Y(B)], [X(3 - a), Y(B)], [X(3 - a), Y(0)]], D, G, v);
+  trim([[X(a), Y(0)], [X(1 + a), Y(0)]], D * .5, G, v); trim([[X(3 - a), Y(0)], [X(4 - a), Y(0)]], D * .5, G, v);
+  warp = (x, y) => [x, y];
+  // pliegues y volumen
+  g.globalCompositeOperation = 'source-atop';
+  const fold = (x, y, rx, ry, rot, col) => { g.save(); g.translate(x, y); g.rotate(rot); g.scale(rx, ry); const f = g.createRadialGradient(0, 0, 0, 0, 0, 1); f.addColorStop(0, col); f.addColorStop(1, col.replace(/[\d.]+\)$/, '0)')); g.fillStyle = f; g.fillRect(-1, -1, 2, 2); g.restore(); };
+  const S = 'rgba(58,18,70,.38)', Z = 'rgba(255,248,230,.24)';
+  fold(W * .1, H * .7, 190, 900, .03, S); fold(W * .92, H * .7, 230, 900, -.03, S);
+  fold(W * .36, H * .85, 90, 560, .1, S); fold(W * .66, H * .82, 100, 600, -.12, S);
+  fold(W * .27, H * .7, 130, 620, .06, Z); fold(W * .52, H * .75, 150, 560, 0, Z); fold(W * .3, H * .2, 120, 380, .1, Z);
+  fold(W * .2, H * .42, 260, 120, .7, S); fold(W * .82, H * .42, 260, 120, -.7, S);
+  return c;
+}
+
+const sphereShade = (cx, cy, r) => { g.globalCompositeOperation = 'source-atop';
+  let f = g.createRadialGradient(cx - r * .35, cy - r * .4, r * .1, cx, cy, r * 1.05); f.addColorStop(0, 'rgba(255,248,230,.28)'); f.addColorStop(.5, 'rgba(255,248,230,0)'); f.addColorStop(1, 'rgba(58,18,70,.5)');
+  g.fillStyle = f; g.beginPath(); g.arc(cx, cy, r * 1.12, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; };
+
+function ball(col = C.verde) {
+  const c = canvas(900, 900), cx = 440, cy = 430, r = 330, w = 34;
+  g.fillStyle = dark(col, .5); g.beginPath(); g.arc(cx, cy, r * .97, 0, 7); g.fill();
+  const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  for (const [ax, lo, hi] of [[[1, .2, .3], -9, 9], [[.3, 1, .25], -9, 9], [[-.8, .9, .5], -5, 5], [[.9, .8, .7], -4, 3], [[-.35, 1, .8], -3, 3]]) {
+    const n = norm(ax), e = norm(cross(n, [0, 0, 1])), f = cross(n, e);
+    for (let i = lo; i <= hi; i++) { const d = i * w * .92 / r; if (Math.abs(d) > .97) continue; const q = Math.sqrt(1 - d * d); let run = [];
+      for (let t = -1.5708; t < 4.8; t += .06) { const p = [0, 1, 2].map(k => n[k] * d + q * (Math.cos(t) * e[k] + Math.sin(t) * f[k]));
+        if (p[2] > -.02) run.push([cx + p[0] * r, cy + p[1] * r]); else { if (run.length > 3) strand(run, w, col); run = []; } }
+      if (run.length > 3) strand(run, w, col); } }
+  sphereShade(cx, cy, r);
+  strand(curve([cx + r * .55, cy + r * .78], [cx + r * .95, cy + r * 1.28], [cx + r * 1.2, cy + r * .98], 16), w, col);
+  return c;
+}
+
+function cherries() {
+  const c = canvas(900, 960);
+  strand(curve([285, 560], [330, 260], [560, 120], 20), 30, C.verdeD); strand(curve([620, 640], [650, 330], [560, 120], 20), 30, C.verdeD);
+  for (let s = -1; s <= 1; s += 2) for (let i = 0; i < 9; i++) { const t = i / 8, bx = 545 - 330 * t * .95, by = 140 + 60 * t, len = Math.sin(t * 2.7 + .35) * 88;
+    dc([bx, by], [bx - 26, by + s * len - 6], 30, C.verde, s); }
+  strand([[560, 128], [225, 205]], 20, C.verdeD);
+  const cherry = (cx, cy, r) => { g.fillStyle = dark(C.coral, .4); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+    const N = 11, tilt = .5;
+    for (let i = N; i >= 0; i--) { const th = (i + .5) / (N + 1) * Math.PI, n = Math.max(5, Math.round(Math.sin(th) * 30));
+      for (let j = 0; j < n; j++) { const P = (dt, dp) => { const a = th + dt, b = (j + dp + i * .5) / n * 6.283, x = Math.sin(a) * Math.cos(b), y0 = -Math.cos(a), z0 = Math.sin(a) * Math.sin(b);
+          return [cx + x * r, cy + (y0 * Math.cos(tilt) + z0 * Math.sin(tilt)) * r, z0 * Math.cos(tilt) - y0 * Math.sin(tilt)]; };
+        const m = P(.13, .5); if (m[2] < .02) continue; const e = Math.PI / (N + 1);
+        for (const q of [0, 1]) { const t = P(-e * .35, q), b = P(e * .75, .5); strand([[t[0], t[1]], [b[0], b[1]]], r * .115, C.coral); } } } };
+  cherry(270, 640, 190); cherry(615, 720, 190);
+  g.globalCompositeOperation = 'source-atop';
+  for (const [x, y] of [[270, 640], [615, 720]]) { g.save(); g.beginPath(); g.arc(x, y, 206, 0, 7); g.clip(); sphereShade(x, y, 195); g.restore(); g.globalCompositeOperation = 'source-atop'; }
+  g.globalCompositeOperation = 'source-over';
+  strand(curve([278, 520], [282, 490], [290, 455], 6), 30, C.verdeD); strand(curve([620, 600], [622, 570], [628, 535], 6), 30, C.verdeD);
+  return c;
+}
+function single(cols, f) { const c = canvas(900, 900); granny(450, 450, 760, cols, f); return c; }
+
+// Borde troquelado de sticker.
+function sticker(src, b = 26) {
+  const c = canvas(src.width, src.height), m = document.createElement('canvas'); m.width = src.width; m.height = src.height; const q = m.getContext('2d');
+  for (let r = b; r > 0; r -= 8) for (let i = 0; i < 48; i++) q.drawImage(src, Math.cos(i / 48 * 6.283) * r, Math.sin(i / 48 * 6.283) * r);
+  q.globalCompositeOperation = 'source-in'; q.fillStyle = '#FFF9EE'; q.fillRect(0, 0, m.width, m.height);
+  g.shadowColor = 'rgba(46,22,64,.32)'; g.shadowBlur = 14; g.shadowOffsetY = 7; g.drawImage(m, 0, 0); g.drawImage(m, 0, 0); g.shadowColor = 'transparent'; g.drawImage(src, 0, 0); return c;
+}
+const { lila, verde, coral, amarillo, crema } = C;
+window.jobs = {
+  vest, ball: () => sticker(ball()), cherries: () => sticker(cherries()),
+  granny: () => sticker(single([amarillo, coral, lila, verde, crema])),
+  tile1: () => single([amarillo, crema, coral, lila, crema]), tile2: () => single([crema, verde, verde, amarillo, crema], coral),
+};
+</script>

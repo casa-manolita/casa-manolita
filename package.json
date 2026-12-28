@@ -1,0 +1,11 @@
+{
+  "name": "casa-manolita-coming-soon",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "npx serve site"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
