@@ -4,22 +4,22 @@ Página estática (HTML, CSS y un JS mínimo). No necesita build: se publica la 
 
     site/index.html          contenido, metadatos y composición
     site/assets/styles.css   tokens de marca (arriba del todo) y estilos, móvil primero
-    site/assets/main.js      año del footer y ojos que siguen el cursor
+    site/assets/main.js      año del footer
     tools/                   scripts que generaron las imágenes; no se publican
     .github/workflows/       publica site/ en GitHub Pages con cada push a main
 
 Verla en local: `bash tools/satoshi.sh && npx serve site`
 
-## Piezas provisionales
+## Piezas de la página
 
-La prenda, los stickers y las ilustraciones se crearon para esta página; no son los originales de la marca.
+Los stickers y las ilustraciones se crearon para esta página. La foto y el logotipo ya son los de la marca.
 
 | Pieza | Dónde se cambia |
 |---|---|
-| Imagen protagonista | `site/assets/img/hero-600/900/1250.webp` (recorte con fondo transparente) y su `alt` en `index.html` |
+| Imagen protagonista | `site/assets/img/hero-poncho-600/900/1190.webp` (recorte con fondo transparente) y su `alt` en `index.html` |
 | Stickers | `site/assets/img/sticker-*.webp` |
-| Flores, espiral, palmera, ondas, destello, ojo | los `<symbol>` al inicio de `index.html` |
-| Logotipo | `site/assets/img/logo.svg`, vectorizado desde el PNG de 696 px. Conviene cambiarlo por el vector original |
+| Flor, palmera, destello | los `<symbol>` al inicio de `index.html` |
+| Logotipo | `site/assets/img/logo.svg`, exportado del componente `Logo-Casa-Manolita` de Figma |
 
 Tras cambiar la imagen protagonista, el logo o los stickers: `npm install && node tools/icons.mjs` regenera la imagen para compartir.
 
